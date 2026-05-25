@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import Conversations from "./pages/Conversations";
 import ConversationDetail from "./pages/ConversationDetail";
 import CodeEditor from "./pages/CodeEditor";
+import UrlScanner from "./pages/UrlScanner";
 import AppLayout from "./components/layout/AppLayout";
 
 const queryClient = new QueryClient();
@@ -34,6 +35,7 @@ function Router() {
         <Route path="/conversations" component={Conversations} />
         <Route path="/conversations/:id" component={ConversationDetail} />
         <Route path="/editor" component={CodeEditor} />
+        <Route path="/scanner" component={UrlScanner} />
         <Route component={NotFound} />
       </Switch>
     </AppLayout>

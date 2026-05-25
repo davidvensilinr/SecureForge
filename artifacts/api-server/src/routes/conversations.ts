@@ -10,6 +10,7 @@ import {
   GetSecurityScoreParams,
 } from "@workspace/api-zod";
 import { getOpenAI, getModeSystemPrompt } from "../lib/openai";
+import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
@@ -186,22 +187,27 @@ router.post("/conversations/:id/messages", async (req, res): Promise<void> => {
 
   let fullResponse = "";
 
-  const stream = await getOpenAI().chat.completions.create({
-    model: "gpt-4o",
-    max_tokens: 8192,
-    messages: [
-      { role: "system", content: getModeSystemPrompt(conversation.mode) },
-      ...chatMessages,
-    ],
-    stream: true,
-  });
+  try {
+    const stream = await getOpenAI().chat.completions.create({
+      model: "llama-3.3-70b-versatile",
+      max_tokens: 8192,
+      messages: [
+        { role: "system", content: getModeSystemPrompt(conversation.mode) },
+        ...chatMessages,
+      ],
+      stream: true,
+    });
 
-  for await (const chunk of stream) {
-    const content = chunk.choices[0]?.delta?.content;
-    if (content) {
-      fullResponse += content;
-      res.write(`data: ${JSON.stringify({ content })}\n\n`);
+    for await (const chunk of stream) {
+      const content = chunk.choices[0]?.delta?.content;
+      if (content) {
+        fullResponse += content;
+        res.write(`data: ${JSON.stringify({ content })}\n\n`);
+      }
     }
+  } catch (error: any) {
+    logger.error(error, "AI generation failed");
+    res.write(`data: ${JSON.stringify({ content: `\n\n**Error:** ${error.message || "Failed to generate AI response."}` })}\n\n`);
   }
 
   // Save assistant message

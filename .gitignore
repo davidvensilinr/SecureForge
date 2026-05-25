@@ -59,3 +59,5 @@ Thumbs.db
 *.p12
 *.pfx
 secrets.json
+
+.env

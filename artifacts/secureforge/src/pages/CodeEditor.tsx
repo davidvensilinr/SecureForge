@@ -346,13 +346,33 @@ export default function CodeEditor() {
     const start = Date.now();
 
     try {
-      const res = await fetch("https://emkc.org/api/v2/piston/execute", {
+      const codapiUrl = import.meta.env.VITE_CODAPI_URL || "https://api.codapi.org/v1/exec";
+      
+      // Map common editor languages to Codapi sandbox names
+      const codapiSandbox = {
+        javascript: "node",
+        typescript: "typescript",
+        python: "python",
+        java: "java",
+        go: "go",
+        rust: "rust",
+        php: "php",
+        ruby: "ruby",
+        c: "c",
+        cpp: "cpp",
+        csharp: "csharp",
+        shell: "sh"
+      }[language] || language;
+
+      const res = await fetch(codapiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          language: pistonLang.language,
-          version: pistonLang.version,
-          files: [{ name: pistonLang.fileName, content: code }],
+          sandbox: codapiSandbox,
+          command: "run",
+          files: {
+            "": code,
+          },
         }),
       });
 
@@ -366,11 +386,11 @@ export default function CodeEditor() {
       const elapsed = Date.now() - start;
 
       setRunOutput({
-        stdout:   data.run?.stdout ?? "",
-        stderr:   data.run?.stderr ?? "",
-        exitCode: data.run?.code   ?? 0,
-        signal:   data.run?.signal ?? null,
-        language: pistonLang.language,
+        stdout:   data.stdout ?? "",
+        stderr:   data.stderr ?? "",
+        exitCode: data.ok ? 0 : 1,
+        signal:   null,
+        language: codapiSandbox,
         elapsed,
       });
 

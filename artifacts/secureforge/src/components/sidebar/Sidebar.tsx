@@ -53,6 +53,15 @@ export default function Sidebar() {
             CODE EDITOR
           </Button>
           <Button
+            variant={location === "/scanner" ? "default" : "outline"}
+            className="w-full justify-start font-mono text-xs"
+            onClick={() => setLocation("/scanner")}
+            data-testid="nav-url-scanner"
+          >
+            <Globe className="mr-2 h-4 w-4" />
+            URL SCANNER
+          </Button>
+          <Button
             variant="ghost"
             className="w-full justify-start font-mono text-xs text-muted-foreground hover:text-foreground"
             onClick={() => setLocation("/conversations")}

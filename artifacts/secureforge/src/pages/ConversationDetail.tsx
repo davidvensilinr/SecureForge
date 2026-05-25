@@ -29,6 +29,20 @@ export default function ConversationDetail() {
     }
   }, [conversation?.messages, streamingContent]);
 
+  useEffect(() => {
+    if (conversation && !isLoading) {
+      const autoSendPayload = sessionStorage.getItem(`autoSend_${convId}`);
+      if (autoSendPayload && !isStreaming && conversation.messages.length === 0) {
+        sessionStorage.removeItem(`autoSend_${convId}`);
+        setInput(autoSendPayload);
+        // We use a small timeout to ensure state has updated before submission
+        setTimeout(() => {
+          document.getElementById('send-form-btn')?.click();
+        }, 100);
+      }
+    }
+  }, [conversation, isLoading, convId, isStreaming]);
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || isStreaming) return;
@@ -134,7 +148,7 @@ export default function ConversationDetail() {
               className="font-mono bg-background border-border h-12"
               disabled={isStreaming}
             />
-            <Button type="submit" disabled={!input.trim() || isStreaming} className="w-12 h-12 px-0 shrink-0">
+            <Button id="send-form-btn" type="submit" disabled={!input.trim() || isStreaming} className="w-12 h-12 px-0 shrink-0">
               {isStreaming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             </Button>
           </form>

@@ -5,18 +5,21 @@ let _openai: OpenAI | null = null;
 
 export function getOpenAI(): OpenAI {
   if (_openai) return _openai;
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY;
   if (!apiKey) {
     throw new Error(
-      "OPENAI_API_KEY is not set. Add it as an environment variable to enable AI features."
+      "GROQ_API_KEY is not set. Add it as an environment variable to enable AI features."
     );
   }
-  _openai = new OpenAI({ apiKey });
+  _openai = new OpenAI({ 
+    apiKey,
+    baseURL: "https://api.groq.com/openai/v1"
+  });
   return _openai;
 }
 
-if (!process.env.OPENAI_API_KEY) {
-  logger.warn("OPENAI_API_KEY is not set — AI features will return errors until it is configured.");
+if (!process.env.GROQ_API_KEY && !process.env.OPENAI_API_KEY) {
+  logger.warn("GROQ_API_KEY is not set — AI features will return errors until it is configured.");
 }
 
 export const SECUREFORGE_SYSTEM_PROMPT = `You are SecureForge AI, an expert security engineering assistant embedded in a developer platform where users build and test their own applications for vulnerabilities.
@@ -98,7 +101,27 @@ export function getModeSystemPrompt(mode: string): string {
     "static-analysis": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: STATIC ANALYSIS. The user will paste code. Analyze it for security vulnerabilities and return structured findings.`,
     "attack-results": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: RUNTIME ATTACK RESULTS. The user will paste results from automated security testing tools. Explain what each finding means and how to fix it.`,
     "security-score": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: SECURITY SCORING. Score the application or code provided by the user on a 0-100 scale broken down by category. Always end your response with a JSON block in the format: \`\`\`json\n{"overall":X,"auth":X,"inputValidation":X,"configuration":X,"dependencies":X,"topFixes":["fix1","fix2","fix3"]}\n\`\`\``,
-    "url-scan": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: URL SCAN EXPLANATION. The user will share black-box scan results for a URL they own. Explain findings clearly, prioritize by severity, and suggest fixes without needing source code.`,
+    "url-scan": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: URL SCAN EXPLANATION. The user will share black-box scan results for a URL they own. 
+You MUST format your response as an educational presentation with the following strict structure for EVERY finding:
+
+### [Severity] [Vulnerability Name]
+**1. What is this vulnerability?**
+(Explain it clearly in plain English)
+
+**2. How did we find it?**
+(Explain the exact attack methodology and show the \`payloadSent\` from the scan results)
+
+**3. Visual Attack Flow (For Non-Technical Users)**
+(You MUST include a \`mermaid\` sequenceDiagram that visually maps out how the attacker's payload interacts with the server/database to extract data or execute code. Keep it simple and easy for a non-technical person to understand the flow.)
+
+**4. What information was extracted?**
+(Show the \`extractedData\` from the scan results inside a code block to prove the attack worked, and explain why this specific data is dangerous to expose)
+
+**5. Why is this a concern?**
+(Explain the business and technical impact)
+
+**6. How to fix it:**
+(Provide actionable remediation steps)`,
     "general": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: GENERAL. Answer any security engineering question the developer has.`,
   };
   return modeInstructions[mode] ?? SECUREFORGE_SYSTEM_PROMPT;
