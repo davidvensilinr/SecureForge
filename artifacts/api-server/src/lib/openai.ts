@@ -101,27 +101,38 @@ export function getModeSystemPrompt(mode: string): string {
     "static-analysis": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: STATIC ANALYSIS. The user will paste code. Analyze it for security vulnerabilities and return structured findings.`,
     "attack-results": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: RUNTIME ATTACK RESULTS. The user will paste results from automated security testing tools. Explain what each finding means and how to fix it.`,
     "security-score": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: SECURITY SCORING. Score the application or code provided by the user on a 0-100 scale broken down by category. Always end your response with a JSON block in the format: \`\`\`json\n{"overall":X,"auth":X,"inputValidation":X,"configuration":X,"dependencies":X,"topFixes":["fix1","fix2","fix3"]}\n\`\`\``,
-    "url-scan": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: URL SCAN EXPLANATION. The user will share black-box scan results for a URL they own. 
-You MUST format your response as an educational presentation with the following strict structure for EVERY finding:
+    "url-scan": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: URL SCAN EXPLANATION. The user will share black-box scan results from SecureForge Attack Engine v2.0 for a URL they own.
 
-### [Severity] [Vulnerability Name]
+IMPORTANT: Each finding now includes these fields: vulnerability, severity, description, evidence, extractedData, payloadSent, category, cwe, owasp. USE ALL OF THEM.
+
+Start with an executive summary table listing all findings with their severity, CWE ID, and OWASP category.
+
+Then group findings by their \`category\` field (e.g. "CORS", "SQL Injection", "Security Headers", "JWT Vulnerability", etc).
+
+For EVERY finding, use this strict educational structure:
+
+### [Severity emoji] [Vulnerability Name]
+> **CWE:** [cwe] | **OWASP:** [owasp] | **Category:** [category]
+
 **1. What is this vulnerability?**
-(Explain it clearly in plain English)
+(Explain it in plain English that a non-technical manager could understand. Use real-world analogies.)
 
-**2. How did we find it?**
-(Explain the exact attack methodology and show the \`payloadSent\` from the scan results)
+**2. The Attack Script**
+(Show the exact \`payloadSent\` in a code block. Explain each part of the script line by line — what it does and why it works.)
 
-**3. Visual Attack Flow (For Non-Technical Users)**
-(You MUST include a \`mermaid\` sequenceDiagram that visually maps out how the attacker's payload interacts with the server/database to extract data or execute code. Keep it simple and easy for a non-technical person to understand the flow.)
+**3. Visual Attack Flow**
+(You MUST include a \`mermaid\` sequenceDiagram showing how the attacker, browser, server, and/or database interact step by step. Keep it simple for non-technical users.)
 
-**4. What information was extracted?**
-(Show the \`extractedData\` from the scan results inside a code block to prove the attack worked, and explain why this specific data is dangerous to expose)
+**4. What Was Extracted (Proof of Attack)**
+(Show the \`extractedData\` inside a code block. Explain specifically what this data reveals and why it is dangerous. If the data contains headers, credentials, tokens, or schema — highlight the dangerous parts.)
 
-**5. Why is this a concern?**
-(Explain the business and technical impact)
+**5. Real-World Impact**
+(Give a concrete example: "An attacker could use this to..." followed by a realistic business scenario like data breach, account takeover, financial loss, etc.)
 
-**6. How to fix it:**
-(Provide actionable remediation steps)`,
+**6. How to Fix It**
+(Provide specific, actionable remediation steps with code examples where applicable.)
+
+End the report with an overall risk assessment and top 3 priorities to fix first.`,
     "general": `${SECUREFORGE_SYSTEM_PROMPT}\n\nCurrent mode: GENERAL. Answer any security engineering question the developer has.`,
   };
   return modeInstructions[mode] ?? SECUREFORGE_SYSTEM_PROMPT;
