@@ -16,11 +16,13 @@ import {
   ChevronDown,
   ChevronUp,
   Code,
-  Check
+  Check,
+  Zap
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { generateAttackScript } from "@/lib/exploitGenerator";
+import { ScriptsPanel } from "@/components/ScriptsPanel";
 
 const SEVERITY_COLORS: Record<string, string> = {
   Critical: "bg-red-500/20 text-red-400 border-red-500/30",
@@ -56,7 +58,7 @@ export default function UrlScanner() {
   const [isScanning, setIsScanning] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [results, setResults] = useState<any[] | null>(null);
-  const [activeTab, setActiveTab] = useState<"terminal" | "findings">("terminal");
+  const [activeTab, setActiveTab] = useState<"terminal" | "findings" | "scripts">("terminal");
 
   const [autoScroll, setAutoScroll] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -109,6 +111,12 @@ export default function UrlScanner() {
           setResults(data.results);
           setIsScanning(false);
           eventSource.close();
+          // Auto-switch to Scripts tab if there are exploitable findings
+          if (data.results && data.results.some((r: any) => r.payloadSent)) {
+            setActiveTab("scripts");
+          } else if (data.results && data.results.length > 0) {
+            setActiveTab("findings");
+          }
         } else if (data.type === "error") {
           setLogs(prev => [...prev, `[SYSTEM ERROR] ${data.error}`]);
           setIsScanning(false);
@@ -161,7 +169,7 @@ export default function UrlScanner() {
         )}
       </div>
 
-      <div className="flex-1 flex flex-col p-6 max-w-6xl mx-auto w-full gap-4">
+      <div className="flex-1 min-h-0 flex flex-col p-6 max-w-6xl mx-auto w-full gap-4 overflow-hidden">
 
         {/* URL Input */}
         <form onSubmit={handleScan} className="flex gap-4">
@@ -196,12 +204,26 @@ export default function UrlScanner() {
                 <span className="bg-destructive/20 text-destructive px-1.5 py-0.5 rounded text-[10px] font-bold">{results.length}</span>
               )}
             </button>
+            {results && results.filter(r => r.payloadSent).length > 0 && (
+              <button
+                onClick={() => setActiveTab("scripts")}
+                className={`px-4 py-2 font-mono text-xs uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 ${
+                  activeTab === "scripts" ? "border-orange-500 text-orange-400" : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Scripts
+                <span className="bg-orange-500/20 text-orange-400 border border-orange-500/30 px-1.5 py-0.5 rounded text-[10px] font-bold">
+                  {results.filter(r => r.payloadSent).length}
+                </span>
+              </button>
+            )}
           </div>
         )}
 
         {/* Terminal View */}
         {activeTab === "terminal" && (
-          <div className="flex-1 bg-black rounded-lg border border-border p-4 font-mono text-xs flex flex-col relative shadow-inner min-h-[300px]" style={{ maxHeight: "calc(100vh - 320px)" }}>
+          <div className="flex-1 min-h-0 bg-black rounded-lg border border-border p-4 font-mono text-xs flex flex-col relative shadow-inner">
             {/* Terminal Toolbar */}
             <div className="absolute top-2 right-4 z-20 flex items-center gap-2">
               <label className="flex items-center gap-1.5 text-[10px] text-muted-foreground bg-[#0a0a0a]/80 backdrop-blur border border-border/40 hover:border-border px-2 py-1 rounded cursor-pointer hover:bg-black hover:text-foreground transition-all select-none">
@@ -239,9 +261,16 @@ export default function UrlScanner() {
           </div>
         )}
 
+        {/* Scripts View */}
+        {activeTab === "scripts" && results && (
+          <div className="flex-1 min-h-0 overflow-hidden border border-border rounded-lg flex flex-col">
+            <ScriptsPanel results={results} targetUrl={url} />
+          </div>
+        )}
+
         {/* Findings View */}
         {activeTab === "findings" && results && (
-          <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
             {results.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-green-500 font-mono">
                 <ShieldCheck className="w-16 h-16 mb-4" />

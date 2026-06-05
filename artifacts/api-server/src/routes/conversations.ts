@@ -1,6 +1,4 @@
 import { Router, type IRouter } from "express";
-import { eq, sql, desc } from "drizzle-orm";
-import { db, conversationsTable, messagesTable } from "@workspace/db";
 import {
   CreateConversationBody,
   GetConversationParams,
@@ -12,75 +10,92 @@ import {
 import { getOpenAI, getModeSystemPrompt } from "../lib/openai";
 import { logger } from "../lib/logger";
 
-const router: IRouter = Router();
+// ─── In-memory store (no DB required) ────────────────────────────────────────
 
-router.get("/conversations", async (req, res): Promise<void> => {
-  const conversations = await db
-    .select({
-      id: conversationsTable.id,
-      title: conversationsTable.title,
-      mode: conversationsTable.mode,
-      createdAt: conversationsTable.createdAt,
-      updatedAt: conversationsTable.updatedAt,
-      messageCount: sql<number>`cast(count(${messagesTable.id}) as int)`,
-    })
-    .from(conversationsTable)
-    .leftJoin(messagesTable, eq(messagesTable.conversationId, conversationsTable.id))
-    .groupBy(conversationsTable.id)
-    .orderBy(desc(conversationsTable.updatedAt));
+interface Message {
+  id: number;
+  conversationId: number;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: Date;
+}
 
-  res.json(conversations.map(c => ({
+interface Conversation {
+  id: number;
+  title: string;
+  mode: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+let _convId = 1;
+let _msgId = 1;
+const conversations = new Map<number, Conversation>();
+const messagesByConv = new Map<number, Message[]>();
+
+function newConv(title: string, mode: string): Conversation {
+  const conv: Conversation = {
+    id: _convId++,
+    title,
+    mode,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+  conversations.set(conv.id, conv);
+  messagesByConv.set(conv.id, []);
+  return conv;
+}
+
+function addMessage(conversationId: number, role: "user" | "assistant", content: string): Message {
+  const msg: Message = { id: _msgId++, conversationId, role, content, createdAt: new Date() };
+  messagesByConv.get(conversationId)!.push(msg);
+  return msg;
+}
+
+function serializeConv(c: Conversation, msgCount = 0) {
+  return {
     ...c,
+    messageCount: msgCount,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
-  })));
+  };
+}
+
+// ─── Router ───────────────────────────────────────────────────────────────────
+
+const router: IRouter = Router();
+
+router.get("/conversations", (_req, res): void => {
+  const list = [...conversations.values()]
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+    .map(c => serializeConv(c, messagesByConv.get(c.id)?.length ?? 0));
+  res.json(list);
 });
 
-router.post("/conversations", async (req, res): Promise<void> => {
+router.post("/conversations", (req, res): void => {
   const parsed = CreateConversationBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-
-  const [conversation] = await db
-    .insert(conversationsTable)
-    .values({ title: parsed.data.title, mode: parsed.data.mode })
-    .returning();
-
-  res.status(201).json({
-    ...conversation,
-    messageCount: 0,
-    createdAt: conversation.createdAt.toISOString(),
-    updatedAt: conversation.updatedAt.toISOString(),
-  });
+  const conv = newConv(parsed.data.title, parsed.data.mode);
+  res.status(201).json(serializeConv(conv, 0));
 });
 
-router.get("/conversations/stats", async (req, res): Promise<void> => {
-  const [totalConvRow] = await db
-    .select({ count: sql<number>`cast(count(*) as int)` })
-    .from(conversationsTable);
-
-  const [totalMsgRow] = await db
-    .select({ count: sql<number>`cast(count(*) as int)` })
-    .from(messagesTable);
-
-  const byMode = await db
-    .select({
-      mode: conversationsTable.mode,
-      count: sql<number>`cast(count(*) as int)`,
-    })
-    .from(conversationsTable)
-    .groupBy(conversationsTable.mode);
-
+router.get("/conversations/stats", (_req, res): void => {
+  const byMode: Record<string, number> = {};
+  for (const c of conversations.values()) {
+    byMode[c.mode] = (byMode[c.mode] ?? 0) + 1;
+  }
+  const totalMessages = [...messagesByConv.values()].reduce((s, m) => s + m.length, 0);
   res.json({
-    totalConversations: totalConvRow?.count ?? 0,
-    totalMessages: totalMsgRow?.count ?? 0,
-    byMode: byMode.map(r => ({ mode: r.mode, count: r.count })),
+    totalConversations: conversations.size,
+    totalMessages,
+    byMode: Object.entries(byMode).map(([mode, count]) => ({ mode, count })),
   });
 });
 
-router.get("/conversations/:id", async (req, res): Promise<void> => {
+router.get("/conversations/:id", (req, res): void => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = GetConversationParams.safeParse({ id: parseInt(rawId, 10) });
   if (!params.success) {
@@ -88,34 +103,21 @@ router.get("/conversations/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const [conversation] = await db
-    .select()
-    .from(conversationsTable)
-    .where(eq(conversationsTable.id, params.data.id));
-
-  if (!conversation) {
+  const conv = conversations.get(params.data.id);
+  if (!conv) {
     res.status(404).json({ error: "Conversation not found" });
     return;
   }
 
-  const messages = await db
-    .select()
-    .from(messagesTable)
-    .where(eq(messagesTable.conversationId, params.data.id))
-    .orderBy(messagesTable.createdAt);
+  const msgs = (messagesByConv.get(params.data.id) ?? []).map(m => ({
+    ...m,
+    createdAt: m.createdAt.toISOString(),
+  }));
 
-  res.json({
-    ...conversation,
-    createdAt: conversation.createdAt.toISOString(),
-    updatedAt: conversation.updatedAt.toISOString(),
-    messages: messages.map(m => ({
-      ...m,
-      createdAt: m.createdAt.toISOString(),
-    })),
-  });
+  res.json({ ...serializeConv(conv, msgs.length), messages: msgs });
 });
 
-router.delete("/conversations/:id", async (req, res): Promise<void> => {
+router.delete("/conversations/:id", (req, res): void => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = DeleteConversationParams.safeParse({ id: parseInt(rawId, 10) });
   if (!params.success) {
@@ -123,17 +125,13 @@ router.delete("/conversations/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  await db.delete(messagesTable).where(eq(messagesTable.conversationId, params.data.id));
-  const [deleted] = await db
-    .delete(conversationsTable)
-    .where(eq(conversationsTable.id, params.data.id))
-    .returning();
-
-  if (!deleted) {
+  if (!conversations.has(params.data.id)) {
     res.status(404).json({ error: "Conversation not found" });
     return;
   }
 
+  conversations.delete(params.data.id);
+  messagesByConv.delete(params.data.id);
   res.sendStatus(204);
 });
 
@@ -151,31 +149,17 @@ router.post("/conversations/:id/messages", async (req, res): Promise<void> => {
     return;
   }
 
-  const [conversation] = await db
-    .select()
-    .from(conversationsTable)
-    .where(eq(conversationsTable.id, params.data.id));
-
-  if (!conversation) {
+  const conv = conversations.get(params.data.id);
+  if (!conv) {
     res.status(404).json({ error: "Conversation not found" });
     return;
   }
 
   // Save user message
-  await db.insert(messagesTable).values({
-    conversationId: params.data.id,
-    role: "user",
-    content: body.data.content,
-  });
+  addMessage(params.data.id, "user", body.data.content);
 
-  // Load conversation history
-  const history = await db
-    .select()
-    .from(messagesTable)
-    .where(eq(messagesTable.conversationId, params.data.id))
-    .orderBy(messagesTable.createdAt);
-
-  const chatMessages = history.map(m => ({
+  // Build chat history for context
+  const history = (messagesByConv.get(params.data.id) ?? []).map(m => ({
     role: m.role as "user" | "assistant",
     content: m.content,
   }));
@@ -192,8 +176,8 @@ router.post("/conversations/:id/messages", async (req, res): Promise<void> => {
       model: "llama-3.3-70b-versatile",
       max_tokens: 8192,
       messages: [
-        { role: "system", content: getModeSystemPrompt(conversation.mode) },
-        ...chatMessages,
+        { role: "system", content: getModeSystemPrompt(conv.mode) },
+        ...history,
       ],
       stream: true,
     });
@@ -211,23 +195,16 @@ router.post("/conversations/:id/messages", async (req, res): Promise<void> => {
   }
 
   // Save assistant message
-  await db.insert(messagesTable).values({
-    conversationId: params.data.id,
-    role: "assistant",
-    content: fullResponse,
-  });
+  addMessage(params.data.id, "assistant", fullResponse);
 
-  // Update conversation updatedAt
-  await db
-    .update(conversationsTable)
-    .set({ updatedAt: new Date() })
-    .where(eq(conversationsTable.id, params.data.id));
+  // Update conversation timestamp
+  conv.updatedAt = new Date();
 
   res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
   res.end();
 });
 
-router.get("/conversations/:id/score", async (req, res): Promise<void> => {
+router.get("/conversations/:id/score", (req, res): void => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = GetSecurityScoreParams.safeParse({ id: parseInt(rawId, 10) });
   if (!params.success) {
@@ -235,31 +212,21 @@ router.get("/conversations/:id/score", async (req, res): Promise<void> => {
     return;
   }
 
-  const [conversation] = await db
-    .select()
-    .from(conversationsTable)
-    .where(eq(conversationsTable.id, params.data.id));
-
-  if (!conversation) {
+  const conv = conversations.get(params.data.id);
+  if (!conv) {
     res.status(404).json({ error: "Conversation not found" });
     return;
   }
 
-  const messages = await db
-    .select()
-    .from(messagesTable)
-    .where(eq(messagesTable.conversationId, params.data.id))
-    .orderBy(messagesTable.createdAt);
-
-  // Extract score from last assistant message containing a JSON code block
-  const lastAssistant = [...messages].reverse().find(m => m.role === "assistant");
+  const msgs = messagesByConv.get(params.data.id) ?? [];
+  const lastAssistant = [...msgs].reverse().find(m => m.role === "assistant");
 
   if (!lastAssistant) {
     res.json({ overall: 0, auth: 0, inputValidation: 0, configuration: 0, dependencies: 0, topFixes: [] });
     return;
   }
 
-  // Try to extract JSON score block
+  // Extract JSON score block from last assistant message
   const jsonMatch = lastAssistant.content.match(/```json\n([\s\S]*?)\n```/);
   if (jsonMatch) {
     try {
@@ -274,11 +241,10 @@ router.get("/conversations/:id/score", async (req, res): Promise<void> => {
       });
       return;
     } catch {
-      // fall through to computed score
+      // fall through
     }
   }
 
-  // Fallback: compute approximate score from conversation
   res.json({ overall: 0, auth: 0, inputValidation: 0, configuration: 0, dependencies: 0, topFixes: ["Run a security score analysis first"] });
 });
 
