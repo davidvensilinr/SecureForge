@@ -15,6 +15,44 @@ export function getOpenAI(): OpenAI {
     apiKey,
     baseURL: "https://api.groq.com/openai/v1"
   });
+
+  // Monkey-patch chat.completions.create to automatically handle model fallback on rate limit (429)
+  const originalCreate = _openai.chat.completions.create.bind(_openai.chat.completions);
+  _openai.chat.completions.create = (async (params: any, options?: any): Promise<any> => {
+    const requestedModel = params.model || "llama-3.3-70b-versatile";
+    const modelsToTry = [
+      requestedModel,
+      "llama-3.3-70b-versatile",
+      "llama-3.1-8b-instant",
+      "mixtral-8x7b-32768",
+      "gemma2-9b-it"
+    ].filter((model, idx, self) => self.indexOf(model) === idx);
+
+    let lastError: any = null;
+    for (const model of modelsToTry) {
+      try {
+        logger.info(`Attempting chat completion with model: ${model}`);
+        const modifiedParams = { ...params, model };
+        return await originalCreate(modifiedParams, options);
+      } catch (err: any) {
+        lastError = err;
+        const status = err?.status || err?.statusCode || (err?.response && err.response.status);
+        const isRateLimit = status === 429 || 
+                            (err?.message && err.message.toLowerCase().includes("rate limit")) ||
+                            (err?.message && err.message.toLowerCase().includes("429"));
+
+        if (isRateLimit) {
+          logger.warn(
+            `Rate limit (429) hit for model ${model}. Attempting next fallback model...`
+          );
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastError;
+  }) as any;
+
   return _openai;
 }
 

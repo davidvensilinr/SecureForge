@@ -1,6 +1,6 @@
 import { useListConversations, useGetConversationStats, getListConversationsQueryKey, getGetConversationStatsQueryKey } from "@workspace/api-client-react";
 import { Link, useLocation } from "wouter";
-import { Plus, TerminalSquare, ShieldAlert, BarChart3, Globe, MessageSquare, Trash2, Loader2, Code2 } from "lucide-react";
+import { Plus, TerminalSquare, ShieldAlert, BarChart3, Globe, MessageSquare, Trash2, Loader2, Code2, GitBranch } from "lucide-react";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { useDeleteConversation } from "@workspace/api-client-react";
@@ -62,8 +62,17 @@ export default function Sidebar() {
             URL SCANNER
           </Button>
           <Button
+            variant={location === "/repo-scanner" ? "default" : "outline"}
+            className="w-full justify-start font-mono text-xs"
+            onClick={() => setLocation("/repo-scanner")}
+            data-testid="nav-repo-scanner"
+          >
+            <GitBranch className="mr-2 h-4 w-4" />
+            REPO SCANNER
+          </Button>
+          <Button
             variant="ghost"
-            className="w-full justify-start font-mono text-xs text-muted-foreground hover:text-foreground"
+            className="w-full justify-start font-mono text-xs text-muted-foreground hover:text-foreground border border-dashed border-sidebar-border mt-1.5"
             onClick={() => setLocation("/conversations")}
             data-testid="nav-new-session"
           >

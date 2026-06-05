@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 
 export interface VirtualFile {
   id: string;
@@ -10,7 +10,7 @@ export interface VirtualFile {
   parentId?: string;
 }
 
-let _nextId = 100;
+let _nextId = 1000;
 const genId = () => `f${_nextId++}`;
 
 // Detect language from file extension
@@ -60,12 +60,41 @@ function createDefaultProject(): VirtualFile[] {
 
 // ─── Hook ─────────────────────────────────────────────────────────
 export function useFileSystem() {
-  const [files, setFiles] = useState<VirtualFile[]>(createDefaultProject);
-  const [activeFileId, setActiveFileId] = useState<string>("util-db");
-  const [openFileIds, setOpenFileIds] = useState<string[]>(["util-db"]);
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
-    new Set(["root-src", "src-utils", "src-components", "root-config"])
-  );
+  const [files, setFiles] = useState<VirtualFile[]>(() => {
+    const saved = sessionStorage.getItem("sf_workspace_files");
+    return saved ? JSON.parse(saved) : createDefaultProject();
+  });
+
+  const [activeFileId, setActiveFileId] = useState<string>(() => {
+    return sessionStorage.getItem("sf_workspace_active_id") || "util-db";
+  });
+
+  const [openFileIds, setOpenFileIds] = useState<string[]>(() => {
+    const saved = sessionStorage.getItem("sf_workspace_open_ids");
+    return saved ? JSON.parse(saved) : ["util-db"];
+  });
+
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => {
+    const saved = sessionStorage.getItem("sf_workspace_expanded");
+    return saved ? new Set(JSON.parse(saved)) : new Set(["root-src", "src-utils", "src-components", "root-config"]);
+  });
+
+  // Keep sessionStorage updated
+  useEffect(() => {
+    sessionStorage.setItem("sf_workspace_files", JSON.stringify(files));
+  }, [files]);
+
+  useEffect(() => {
+    sessionStorage.setItem("sf_workspace_active_id", activeFileId);
+  }, [activeFileId]);
+
+  useEffect(() => {
+    sessionStorage.setItem("sf_workspace_open_ids", JSON.stringify(openFileIds));
+  }, [openFileIds]);
+
+  useEffect(() => {
+    sessionStorage.setItem("sf_workspace_expanded", JSON.stringify(Array.from(expandedFolders)));
+  }, [expandedFolders]);
 
   // Find a file anywhere in the tree
   const findFile = useCallback((id: string, tree: VirtualFile[] = files): VirtualFile | null => {
@@ -206,6 +235,39 @@ export function useFileSystem() {
     return collect(files).join("\n\n");
   }, [files]);
 
+  // Load a complete external set of project files (e.g. from git repo scanner)
+  const loadProjectFiles = useCallback((newFiles: VirtualFile[]) => {
+    setFiles(newFiles);
+
+    // Find the first file to open (preferably README.md, package.json, or any text file)
+    let firstFileId = "";
+    const findFirst = (tree: VirtualFile[]): boolean => {
+      for (const node of tree) {
+        if (node.type === "file") {
+          firstFileId = node.id;
+          if (node.name.toLowerCase() === "readme.md") return true; // priority
+        }
+      }
+      for (const node of tree) {
+        if (node.children && findFirst(node.children)) return true;
+      }
+      return firstFileId !== "";
+    };
+    findFirst(newFiles);
+
+    if (firstFileId) {
+      setActiveFileId(firstFileId);
+      setOpenFileIds([firstFileId]);
+    } else {
+      setActiveFileId("");
+      setOpenFileIds([]);
+    }
+
+    // Auto expand top-level folders
+    const topFolders = newFiles.filter(n => n.type === "folder").map(n => n.id);
+    setExpandedFolders(new Set(topFolders));
+  }, []);
+
   return {
     files,
     activeFile,
@@ -221,5 +283,6 @@ export function useFileSystem() {
     deleteItem,
     renameItem,
     getAllCode,
+    loadProjectFiles,
   };
 }
